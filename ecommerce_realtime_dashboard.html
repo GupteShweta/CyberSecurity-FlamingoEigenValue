@@ -1,0 +1,232 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <title>Real-time E-commerce Admin Dashboard (Paranoid Crypto Integration)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <!-- Plotly and D3 CDN -->
+  <script src="https://cdn.plot.ly/plotly-latest.min.js"></script>
+  <script src="https://d3js.org/d3.v7.min.js"></script>
+  <style>
+    body { font-family: Arial, Helvetica, sans-serif; margin: 12px; background:#f7f9fb; color:#111; }
+    header { display:flex; align-items:center; justify-content:space-between; margin-bottom:12px; }
+    h1 { font-size:20px; margin:0; }
+    .grid { display:grid; grid-template-columns: 1fr 420px; gap:12px; }
+    .panel { background:white; border-radius:8px; padding:10px; box-shadow: 0 2px 6px rgba(0,0,0,0.08); }
+    .row { display:flex; gap:12px; margin-bottom:12px; }
+    #alerts { height:420px; overflow:auto; }
+    .alert { padding:8px; border-left:6px solid #f39c12; margin-bottom:8px; background:#fff8e6; border-radius:4px; }
+    .alert.danger { border-left-color:#e74c3c; background:#fff1f0; }
+    .small { font-size:12px; color:#555; }
+    .stat { display:flex; flex-direction:column; align-items:center; justify-content:center; padding:10px; border-radius:8px; background:#fafafa; min-width:110px; }
+    .stat .value { font-size:18px; font-weight:700; }
+    .stat .label { font-size:12px; color:#666; }
+    .controls { display:flex; gap:8px; align-items:center; }
+    table { width:100%; border-collapse:collapse; font-size:13px; }
+    th, td { padding:6px 8px; border-bottom:1px solid #eee; text-align:left; }
+    footer { margin-top:12px; font-size:12px; color:#666; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Real-time E-commerce Admin Dashboard — Paranoid Crypto Detection</h1>
+    <div class="controls">
+      <label class="small">Simulation:</label>
+      <select id="simSpeed"><option value="1000">Fast</option><option value="3000" selected>Normal</option><option value="8000">Slow</option></select>
+      <button id="pauseBtn">Pause</button>
+      <button id="clearBtn">Clear Alerts</button>
+    </div>
+  </header>
+
+  <div class="grid">
+    <div>
+      <div class="row">
+        <div class="panel stat">
+          <div class="value" id="stat_total_orders">0</div>
+          <div class="label">Orders / hr</div>
+        </div>
+        <div class="panel stat">
+          <div class="value" id="stat_flagged">0</div>
+          <div class="label">Flagged Events</div>
+        </div>
+        <div class="panel stat">
+          <div class="value" id="stat_active_sessions">0</div>
+          <div class="label">Active Sessions</div>
+        </div>
+        <div class="panel stat">
+          <div class="value" id="stat_crypto_risk">LOW</div>
+          <div class="label">Crypto Risk Level</div>
+        </div>
+      </div>
+
+      <div class="panel" id="timelinePanel">
+        <h3 style="margin-top:0">Anomaly Timeline</h3>
+        <div id="anomaly_timeline" style="height:220px;"></div>
+      </div>
+
+      <div class="row">
+        <div class="panel" style="flex:1">
+          <h3 style="margin-top:0">Entropy vs Reuse (Live Sample)</h3>
+          <div id="scatter_entropy_reuse" style="height:340px;"></div>
+        </div>
+        <div class="panel" style="width:420px">
+          <h3 style="margin-top:0">Top Flagged Reasons</h3>
+          <div id="bar_reasons" style="height:220px;"></div>
+          <h3 style="margin-bottom:6px">Recent Alerts</h3>
+          <div id="alerts"></div>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="panel">
+        <h3 style="margin-top:0">Live Alert Table</h3>
+        <div style="max-height:420px; overflow:auto;">
+          <table id="alert_table">
+            <thead><tr><th>Time</th><th>Order ID / Session</th><th>Type</th><th>Reason</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="panel" style="margin-top:12px">
+        <h3 style="margin-top:0">How detection integrates</h3>
+        <ol class="small">
+          <li>Ingest request logs, order events, payment payloads into feature extractor.</li>
+          <li>Compute entropy, base64 marker, reuse counts, and ML anomaly scores.</li>
+          <li>Score and classify; mark high-risk events as alerts.</li>
+          <li>Alerts feed real-time dashboard and trigger actions (block/quarantine, notify, require 2FA).</li>
+        </ol>
+        <h4 style="margin-bottom:6px">Automated Actions</h4>
+        <ul class="small">
+          <li>Temporary block & captcha challenge</li>
+          <li>Quarantine order / hold payment</li>
+          <li>Escalate to fraud ops with full payload</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+<script>
+// Sample in-memory state and helpers to simulate real-time events
+let state = {
+  totalOrdersHour: 120,
+  flaggedCount: 0,
+  activeSessions: 320,
+  cryptoRisk: 'LOW',
+  events: [],
+  reasonsCount: {'b64_high_entropy':0,'reused_low_entropy':0,'if_anomaly':0,'pem_or_key_text':0}
+};
+
+function nowTime(){ return new Date().toLocaleTimeString(); }
+
+// Random event generator (simulates detection pipeline output)
+function generateEvent(){
+  const types = ['order','login','payment','api'];
+  const reasonPool = ['','b64_high_entropy','reused_low_entropy','if_anomaly','pem_or_key_text'];
+  const r = Math.random();
+  let reason = reasonPool[Math.floor(Math.random()*reasonPool.length)];
+  if (r < 0.15) reason = 'if_anomaly';
+  else if (r < 0.25) reason = 'b64_high_entropy';
+  else if (r < 0.33) reason = 'reused_low_entropy';
+  // Build event
+  const event = {
+    time: nowTime(),
+    id: 'ORD' + Math.floor(Math.random()*900000+100000),
+    type: types[Math.floor(Math.random()*types.length)],
+    entropy: +(Math.random()*8).toFixed(2),
+    reuse: Math.floor(Math.random()*10),
+    reason: reason
+  };
+  return event;
+}
+
+// DOM helpers
+function addAlert(event){
+  const alertsDiv = document.getElementById('alerts');
+  const el = document.createElement('div');
+  el.className = 'alert' + (event.reason? ' danger':''); 
+  el.innerHTML = `<b>[${event.type.toUpperCase()}] ${event.id}</b><div class="small">${event.time} • entropy ${event.entropy} • reuse ${event.reuse}</div><div class="small">Reason: ${event.reason||'none'}</div>`;
+  alertsDiv.prepend(el);
+  // add to table
+  const tb = document.querySelector('#alert_table tbody');
+  const row = document.createElement('tr');
+  row.innerHTML = `<td>${event.time}</td><td>${event.id}</td><td>${event.type}</td><td>${event.reason||'normal'}</td>`;
+  tb.prepend(row);
+  // clip table size
+  while(tb.children.length > 200) tb.removeChild(tb.lastChild);
+}
+
+// Plotly initialization
+let scatterData = { x:[], y:[], text:[], marker:{size:8, color:[]}, mode:'markers', type:'scatter' };
+let scatterLayout = { margin:{l:40,r:20,t:40,b:40}, xaxis:{title:'Entropy'}, yaxis:{title:'Reuse Count'} };
+Plotly.newPlot('scatter_entropy_reuse',[scatterData], scatterLayout, {responsive:true});
+
+let barData = [{x:[], y:[], type:'bar'}];
+let barLayout = {margin:{l:40,r:10,t:20,b:60}, xaxis:{title:'Reason'}, yaxis:{title:'Count'}};
+Plotly.newPlot('bar_reasons', barData, barLayout, {responsive:true});
+
+let timelineData = [{x:[], y:[], mode:'lines+markers', type:'scatter'}];
+let timelineLayout = {margin:{l:40,r:10,t:10,b:40}, xaxis:{title:'Time'}, yaxis:{title:'Anomaly Score (simulated)'}};
+Plotly.newPlot('anomaly_timeline', timelineData, timelineLayout, {responsive:true});
+
+// Update stats UI
+function updateStats(){
+  document.getElementById('stat_total_orders').textContent = state.totalOrdersHour;
+  document.getElementById('stat_flagged').textContent = state.flaggedCount;
+  document.getElementById('stat_active_sessions').textContent = state.activeSessions;
+  document.getElementById('stat_crypto_risk').textContent = state.cryptoRisk;
+}
+
+// Maintain rolling window for timeline
+let timelineX = [], timelineY = [];
+
+// Push new event to dashboard and charts
+function pushEvent(e){
+  state.events.push(e);
+  if (e.reason){ state.flaggedCount += 1; state.reasonsCount[e.reason] = (state.reasonsCount[e.reason]||0) + 1; }
+  // Update scatter
+  scatterData.x.push(e.entropy);
+  scatterData.y.push(e.reuse);
+  scatterData.text.push(e.id + ' • ' + e.reason);
+  scatterData.marker.color.push(e.reason? '#e74c3c':'#2ecc71');
+  if (scatterData.x.length > 2000){ scatterData.x.shift(); scatterData.y.shift(); scatterData.text.shift(); scatterData.marker.color.shift(); }
+  Plotly.update('scatter_entropy_reuse', scatterData, scatterLayout);
+
+  // Update bar
+  const keys = Object.keys(state.reasonsCount);
+  const vals = keys.map(k=>state.reasonsCount[k]);
+  Plotly.update('bar_reasons', {x:keys, y:vals}, barLayout);
+
+  // Update timeline (simulate anomaly score)
+  const t = new Date();
+  timelineX.push(t.toLocaleTimeString());
+  const score = e.reason? Math.random()*0.4 : 0.6 + Math.random()*0.4;
+  timelineY.push(score);
+  if (timelineX.length > 50){ timelineX.shift(); timelineY.shift(); }
+  Plotly.update('anomaly_timeline', {x:[timelineX], y:[timelineY]}, timelineLayout);
+
+  addAlert(e);
+  // update stats
+  updateStats();
+}
+
+// Simulation control
+let running = true;
+let simInterval = null;
+function startSim(){
+  const speed = parseInt(document.getElementById('simSpeed').value || '3000');
+  if (simInterval) clearInterval(simInterval);
+  simInterval = setInterval(()=>{ if (running) { const ev = generateEvent(); pushEvent(ev); state.totalOrdersHour += Math.floor(Math.random()*2); state.activeSessions += Math.floor((Math.random()-0.5)*5); } }, speed);
+}
+document.getElementById('simSpeed').addEventListener('change', ()=>{ startSim(); });
+document.getElementById('pauseBtn').addEventListener('click', ()=>{ running = !running; document.getElementById('pauseBtn').textContent = running? 'Pause':'Resume'; });
+document.getElementById('clearBtn').addEventListener('click', ()=>{ document.getElementById('alerts').innerHTML=''; document.querySelector('#alert_table tbody').innerHTML=''; state.events=[]; state.reasonsCount={'b64_high_entropy':0,'reused_low_entropy':0,'if_anomaly':0,'pem_or_key_text':0}; state.flaggedCount=0; Plotly.update('bar_reasons', {x:Object.keys(state.reasonsCount), y:Object.values(state.reasonsCount)}, barLayout); updateStats(); });
+
+// Initialize values and start
+updateStats();
+startSim();
+
+</script>
+</body>
+</html>
